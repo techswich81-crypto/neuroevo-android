@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>NeuroEvo AI – Working</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--text:#e6edf3;--muted:#8b949e;--blue:#58a6ff;--green:#3fb950;--red:#f85149}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:system-ui,sans-serif;padding:12px;max-width:480px;margin:0 auto}
+h1{font-size:1.4rem;margin-bottom:4px}
+.sub{color:var(--muted);font-size:.85rem;margin-bottom:14px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;align-items:center}
+label{font-size:.8rem;color:var(--muted)}
+input,select{background:var(--card);border:1px solid #30363d;color:var(--text);padding:6px 8px;border-radius:6px;width:64px}
+select{width:100px}
+button{border:0;border-radius:8px;padding:9px 14px;font-weight:600;cursor:pointer;font-size:.9rem}
+.primary{background:var(--blue);color:#0d1117}
+.danger{background:var(--red);color:#fff}
+.ghost{background:#21262d;color:var(--text)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.card{background:var(--card);border-radius:10px;padding:10px;text-align:center}
+.card small{display:block;color:var(--muted);font-size:.7rem}
+.card b{font-size:1.05rem}
+canvas#chart{width:100%;height:140px;background:var(--card);border-radius:10px;margin-bottom:12px;display:block}
+#gameWrap{background:var(--card);border-radius:12px;padding:10px;text-align:center}
+#gameCanvas{display:block;margin:0 auto;background:#000;border-radius:8px;max-width:100%}
+#msg{color:var(--muted);font-size:.85rem;margin-top:8px;min-height:1.2em}
+</style>
+</head>
+<body>
+<h1>🧬 NeuroEvo AI</h1>
+<p class="sub">Flappy Bird – AI khud seekhta hai (Pure JS, no server)</p>
+
+<div class="row">
+  <label>Pop <input type="number" id="pop" value="60" min="20" max="200"></label>
+  <label>Hidden <input type="text" id="hid" value="10,10" style="width:70px"></label>
+  <button class="primary" id="btnStart">▶ Start</button>
+  <button class="danger" id="btnStop" disabled>⏹ Stop</button>
+  <button class="ghost" id="btnWatch">👁 Watch Best</button>
+</div>
+
+<div class="stats">
+  <div class="card"><small>Gen</small><b id="gen">0</b></div>
+  <div class="card"><small>Best</small><b id="best">–</b></div>
+  <div class="card"><small>Avg</small><b id="avg">–</b></div>
+  <div class="card"><small>Status</small><b id="st">Ready</b></div>
+</div>
+
+<canvas id="chart" width="440" height="140"></canvas>
+
+<div id="gameWrap">
+  <canvas id="gameCanvas" width="288" height="400"></canvas>
+  <div id="msg">Start dabao – AI train hoga</div>
+</div>
+
+<script>
+/* ========== NEURAL NET ========== */
+const NN = {
+  sizes(obs, hid, out){ return [obs, ...hid, out]; },
+  nParams(s){ let n=0; for(let i=0;i<s.length-1;i++) n+=s[i]*s[i+1]+s[i+1]; return n; },
+  init(s){
+    const g=new Float64Array(this.nParams(s)); let o=0;
+    for(let i=0;i<s.length-1;i++){
+      const a=s[i],b=s[i+1], sc=1/Math.sqrt(a);
+      for(let k=0;k<a*b;k++) g[o++]=(Math.random()*2-1)*sc;
+      for(let k=0;k<b;k++) g[o++]=0;
+    }
+    return g;
+  },
+  forward(s,g,x){
+    let o=0, inp=Float64Array.from(x);
+    for(let li=0;li<s.length-1;li++){
+      const a=s[li],b=s[li+1], out=new Float64Array(b);
+      for(let j=0;j<b;j++){
+        let sum=g[o+a*b+j];
+        for(let i=0;i<a;i++) sum+=inp[i]*g[o+i*b+j];
+        out[j]=li<s.length-2?Math.tanh(sum):sum;
+      }
+      o+=a*b+b; inp=out;
+    }
+    return inp;
+  },
+  action(out){ let k=0; for(let i=1;i<out.length;i++) if(out[i]>out[k])k=i; return k; }
+};
+
+/* ========== GENETIC ALGORITHM ========== */
+class GA {
+  constructor(n, pop=60){
+    this.n=n; this.pop=pop; this.elite=4; this.sigma=0.4;
+    this.bestSeen=-1e9; this.stag=0;
+  }
+  randn(){ const u=1-Math.random(),v=Math.random(); return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v); }
+  evolve(pop, fit){
+    const idx=fit.map((f,i)=>[f,i]).sort((a,b)=>b[0]-a[0]);
+    const sorted=idx.map(([,i])=>pop[i]);
+    const best=idx[0][0];
+    if(best>this.bestSeen){ this.bestSeen=best; this.stag=0; this.sigma=Math.max(0.05,this.sigma*0.95); }
+    else { this.stag++; if(this.stag>=5){ this.sigma=Math.min(1.2,this.sigma*1.2); this.stag=0; } }
+
+    const next=[];
+    for(let i=0;i<this.elite;i++) next.push(new Float64Array(sorted[i]));
+    while(next.length<this.pop){
+      const a=sorted[Math.floor(Math.random()*Math.min(12,this.pop))];
+      const b=sorted[Math.floor(Math.random()*Math.min(12,this.pop))];
+      const child=new Float64Array(this.n);
+      for(let i=0;i<this.n;i++){
+        child[i]=Math.random()<0.5?a[i]:b[i];
+        if(Math.random()<0.15) child[i]+=this.randn()*this.sigma;
+      }
+      next.push(child);
+    }
+    return next;
+  }
+}
+
+/* ========== FLAPPY BIRD GAME ========== */
+const Game = (()=>{
+  const W=288, H=400, GAP=110, PW=48, SPEED=2.8, SP=160, GRAV=0.45, FLAP=-6.5, BX=55, R=11;
+  const cv=document.getElementById('gameCanvas');
+  const ctx=cv.getContext('2d');
+  let y,vy,pipes,score,done,fitness,rng;
+
+  function mulberry(a){ return ()=>{ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+  function newPipe(x){ return {x, gy: GAP/2+35+rng()*(H-GAP-70), passed:false}; }
+
+  return {
+    seed(s){ rng=mulberry(s|1); },
+    reset(){
+      if(!rng) rng=mulberry(1);
+      y=H/2; vy=0; score=0; done=false; fitness=0;
+      pipes=[newPipe(W+30), newPipe(W+30+SP), newPipe(W+30+2*SP)];
+    },
+    obs(){
+      const i=pipes.findIndex(p=>p.x+PW>=BX-R);
+      const a=pipes[i]||pipes[0], b=pipes[Math.min(i+1,pipes.length-1)]||a;
+      return [y/H, vy/10, (a.x-BX)/W, (a.gy-y)/H, (b.gy-y)/H];
+    },
+    step(act){
+      if(done) return;
+      if(act===1) vy=FLAP;
+      vy+=GRAV; y+=vy;
+      let rew=1;
+      for(const p of pipes) p.x-=SPEED;
+      if(pipes[0].x+PW<0){ pipes.shift(); pipes.push(newPipe(pipes[pipes.length-1].x+SP)); }
+      for(const p of pipes){
+        if(!p.passed && p.x+PW<BX){ p.passed=true; score++; rew+=150; }
+        if(BX+R>p.x && BX-R<p.x+PW && (y-R<p.gy-GAP/2 || y+R>p.gy+GAP/2)) done=true;
+      }
+      if(y<R||y>H-R) done=true;
+      fitness+=rew;
+    },
+    fitness(){ return fitness; },
+    done(){ return done; },
+    score(){ return score; },
+    render(){
+      ctx.fillStyle='#70c5ce'; ctx.fillRect(0,0,W,H);
+      ctx.fillStyle='#4caf50';
+      for(const p of pipes){
+        ctx.fillRect(p.x,0,PW,p.gy-GAP/2);
+        ctx.fillRect(p.x,p.gy+GAP/2,PW,H);
+      }
+      ctx.fillStyle='#ffd400';
+      ctx.beginPath(); ctx.arc(BX,y,R,0,7); ctx.fill();
+      ctx.fillStyle='#fff'; ctx.font='bold 22px sans-serif';
+      ctx.fillText(score, W/2-6, 40);
+    }
+  };
+})();
+
+/* ========== ENGINE ========== */
+let running=false, gen=0, pop=[], sizes, ga, bestEver=null, history=[];
+
+function evaluate(genome, seeds){
+  let total=0;
+  for(const s of seeds){
+    Game.seed(s); Game.reset();
+    let steps=0;
+    while(!Game.done() && steps<2000){
+      const act=NN.action(NN.forward(sizes, genome, Game.obs()));
+      Game.step(act);
+      steps++;
+    }
+    total+=Game.fitness();
+  }
+  return total/seeds.length;
+}
+
+function drawChart(){
+  const c=document.getElementById('chart'), ctx=c.getContext('2d');
+  const W=c.width, H=c.height;
+  ctx.clearRect(0,0,W,H);
+  if(history.length<2) return;
+  const bests=history.map(h=>h.best), avgs=history.map(h=>h.avg);
+  const mx=Math.max(...bests,...avgs,1), mn=Math.min(...bests,...avgs,0);
+  const range=mx-mn||1, sx=W/(history.length-1);
+  const line=(arr,col)=>{
+    ctx.beginPath(); ctx.strokeStyle=col; ctx.lineWidth=2;
+    arr.forEach((v,i)=>{
+      const x=i*sx, y=H-((v-mn)/range)*(H-12)-6;
+      i?ctx.lineTo(x,y):ctx.moveTo(x,y);
+    });
+    ctx.stroke();
+  };
+  line(avgs,'#58a6ff'); line(bests,'#3fb950');
+}
+
+async function runGen(){
+  const seeds=[(Math.random()*1e9)|0, (Math.random()*1e9)|0];
+  const fit=new Array(pop.length);
+  for(let i=0;i<pop.length;i++){
+    if(!running) return false;
+    fit[i]=evaluate(pop[i], seeds);
+    if(i%5===0) await new Promise(r=>setTimeout(r,0));
+  }
+  let bi=0;
+  for(let i=1;i<fit.length;i++) if(fit[i]>fit[bi]) bi=i;
+  const best=fit[bi], avg=fit.reduce((a,b)=>a+b,0)/fit.length;
+  history.push({gen,best,avg});
+  if(!bestEver||best>bestEver.fit) bestEver={fit:best, genome:Array.from(pop[bi]), gen};
+
+  document.getElementById('gen').textContent=gen;
+  document.getElementById('best').textContent=best.toFixed(0);
+  document.getElementById('avg').textContent=avg.toFixed(0);
+  document.getElementById('st').textContent='Best '+bestEver.fit.toFixed(0);
+  drawChart();
+
+  pop=ga.evolve(pop, fit);
+  gen++;
+  return true;
+}
+
+async function start(){
+  if(running) return;
+  const popSize=parseInt(document.getElementById('pop').value)||60;
+  const hid=(document.getElementById('hid').value||'10,10').split(',').map(x=>parseInt(x)||10);
+  sizes=NN.sizes(5, hid, 2);
+  ga=new GA(NN.nParams(sizes), popSize);
+  pop=[];
+  for(let i=0;i<popSize;i++) pop.push(NN.init(sizes));
+  gen=0; history=[]; bestEver=null;
+  running=true;
+  document.getElementById('btnStart').disabled=true;
+  document.getElementById('btnStop').disabled=false;
+  document.getElementById('st').textContent='Training...';
+  document.getElementById('msg').textContent='AI seekh raha hai...';
+
+  while(running){
+    const ok=await runGen();
+    if(!ok) break;
+    await new Promise(r=>setTimeout(r,5));
+  }
+  document.getElementById('btnStart').disabled=false;
+  document.getElementById('btnStop').disabled=true;
+  document.getElementById('st').textContent=running?'Ready':'Stopped';
+}
+
+function stop(){ running=false; document.getElementById('msg').textContent='Stopped'; }
+
+function watchBest(){
+  if(!bestEver){ alert('Pehle training chalao'); return; }
+  const genome=Float64Array.from(bestEver.genome);
+  Game.seed(42); Game.reset();
+  document.getElementById('msg').textContent='Watching best agent...';
+  function loop(){
+    if(Game.done()){ document.getElementById('msg').textContent='Score: '+Game.score()+' | Gen '+bestEver.gen; return; }
+    const act=NN.action(NN.forward(sizes, genome, Game.obs()));
+    Game.step(act);
+    Game.render();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
+
+document.getElementById('btnStart').onclick=start;
+document.getElementById('btnStop').onclick=stop;
+document.getElementById('btnWatch').onclick=watchBest;
+
+// initial render
+Game.seed(1); Game.reset(); Game.render();
+</script>
+</body>
+</html>
