@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NeuroEvo AI Trainer</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>🧬 NeuroEvo</h1>
+      <p class="subtitle">Drop HTML game → AI learns it</p>
+    </header>
+
+    <section class="controls">
+      <label>Game:
+        <select id="gameSelect">
+          <option value="flappy">Flappy Bird</option>
+          <option value="cartpole">CartPole</option>
+        </select>
+      </label>
+      <label>Pop: <input type="number" id="popSize" value="80" min="20" max="300"></label>
+      <label>Hidden: <input type="text" id="hidden" value="12,12"></label>
+      <button id="btnStart" class="primary">▶ Start Training</button>
+      <button id="btnStop" class="danger" disabled>⏹ Stop</button>
+      <button id="btnWatch">👁 Watch Best</button>
+    </section>
+
+    <section class="stats">
+      <div class="card"><small>Generation</small><b id="gen">0</b></div>
+      <div class="card"><small>Best</small><b id="best">–</b></div>
+      <div class="card"><small>Avg</small><b id="avg">–</b></div>
+      <div class="card"><small>Status</small><b id="status">Ready</b></div>
+    </section>
+
+    <canvas id="chart" width="600" height="160"></canvas>
+
+    <section class="game-area">
+      <div class="train-frame">
+        <p>Training (hidden)</p>
+        <iframe id="trainFrame" sandbox="allow-scripts"></iframe>
+      </div>
+      <div class="watch-frame">
+        <p>Watch Best Agent</p>
+        <iframe id="watchFrame" sandbox="allow-scripts"></iframe>
+      </div>
+    </section>
+
+    <section class="help">
+      <h3>Apna game kaise add karein?</h3>
+      <p>1. <code>games/yourgame/index.html</code> banao</p>
+      <p>2. Usme <code>window.GameAPI</code> implement karo (reset, step, getObservation, getFitness, isDone, getActionSpace)</p>
+      <p>3. Upar dropdown mein naya option add karo</p>
+    </section>
+  </div>
+
+  <script src="js/nn.js"></script>
+  <script src="js/ga.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
